@@ -167,7 +167,8 @@ class Job:
         # 6. assemble map
         self.set(phase="assemble")
         out = {
-            "calibre_book_id": int(self.book_id) if self.book_id.isdigit() else self.book_id,
+            "book_id": int(self.book_id) if self.book_id.isdigit() else self.book_id,
+            "calibre_book_id": int(self.book_id) if self.book_id.isdigit() else self.book_id,  # legacy key
             "abs_library_item_id": book.get("abs_library_item_id"),
             "abs_media_id": book.get("abs_media_id"),
             "audio_duration": chapters[-1]["end"] if chapters else None,

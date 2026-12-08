@@ -9,21 +9,34 @@ from __future__ import annotations
 
 import bisect
 import json
+import posixpath
 from pathlib import Path
+from urllib.parse import unquote
 
 from . import config
+
+
+def _chapter_file(source) -> str:
+    """Chapter file name only, so path-prefix and encoding differences don't matter."""
+    return posixpath.basename(unquote(source or "")).split("#")[0]
 
 
 class BookMap:
     def __init__(self, data: dict):
         self.data = data
-        self.book_id = data.get("calibre_book_id")
+        self.book_id = data.get("book_id", data.get("calibre_book_id"))
         self.frags = data.get("fragments", [])
         self.frags.sort(key=lambda f: f["audio_start"])
         self._starts = [f["audio_start"] for f in self.frags]
         self._by_locator = {
             (f["location_source"], f["location_value"]): f for f in self.frags
         }
+        # tolerant index: the same chapter file may be spelled with a leading slash,
+        # URL-encoding or a different folder prefix by different Kobo hosts
+        self._by_chapter_file = {}
+        for f in self.frags:
+            self._by_chapter_file.setdefault(
+                (_chapter_file(f["location_source"]), f["location_value"]), []).append(f)
 
     # ---- audio -> kobo ----
     def audio_to_locator(self, t: float) -> dict | None:
@@ -47,6 +60,10 @@ class BookMap:
     # ---- kobo -> audio ----
     def locator_to_audio(self, source: str, value: str) -> dict | None:
         f = self._by_locator.get((source, value))
+        if f is None:
+            cands = self._by_chapter_file.get((_chapter_file(source), value), [])
+            if len(cands) == 1:
+                f = cands[0]
         if f is None:
             # value might be present under a different source path spelling; try value-only
             cands = [x for x in self.frags if x["location_value"] == value]

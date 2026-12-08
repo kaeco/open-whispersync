@@ -61,7 +61,7 @@
   <div class="card">
     <h2>Add / build a book</h2>
     <div class="grid">
-      <div><label>Calibre book id <span class="req">*</span></label><input id="f_id" placeholder="129"></div>
+      <div><label>Book id (Grimmory or Calibre-Web) <span class="req">*</span></label><input id="f_id" placeholder="129"></div>
       <div><label>Title <span class="opt">(optional)</span></label><input id="f_title" placeholder="Empire of Silence"></div>
       <div><label>kepub path (container) <span class="req">* needed to build</span></label><input id="f_kepub" placeholder="/media/books/.../book.kepub"></div>
       <div><label>audio mp3 path (container) <span class="req">* needed to build</span></label><input id="f_audio" placeholder="/media/audiobooks/.../book.mp3"></div>
@@ -111,7 +111,7 @@ async function loadBooks(){
     tb.appendChild(tr);
   }
 }
-const REQUIRED=[['f_id','Calibre book id'],['f_kepub','kepub path'],
+const REQUIRED=[['f_id','book id'],['f_kepub','kepub path'],
                 ['f_audio','audio mp3 path'],['f_item','ABS library item id']];
 async function addBook(){
   const msg=document.getElementById('addmsg');
@@ -123,7 +123,7 @@ async function addBook(){
     msg.textContent='missing required: '+missing.map(m=>m[1]).join(', ');
     return;
   }
-  const body={calibre_book_id:v('f_id'),title:v('f_title'),kepub_path:v('f_kepub'),
+  const body={book_id:v('f_id'),title:v('f_title'),kepub_path:v('f_kepub'),
     audio_path:v('f_audio'),abs_library_item_id:v('f_item'),abs_media_id:v('f_media')};
   try{await j('/api/books',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     msg.className='muted'; msg.textContent='saved ✓'; loadBooks();}

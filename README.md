@@ -57,8 +57,9 @@ position between the two formats is a table lookup.
 
 ## Requirements
 
-- Calibre-Web with the Kobo sync endpoint enabled, and the ability to mount a
-  patched `cps/kobo.py` into its container
+- Either Calibre-Web with the Kobo sync endpoint enabled (and the ability to mount a
+  patched `cps/kobo.py` into its container), or Grimmory with its Kobo sync enabled
+  and the whispersync client switched on (see "Using Grimmory" below)
 - Audiobookshelf with an API token
 - Your ebook in **kepub** format (the alignment maps use koboSpan anchors)
 - The matching audiobook files on disk
@@ -82,7 +83,7 @@ position between the two formats is a table lookup.
 
    | Field | Needed? | What it is |
    | --- | --- | --- |
-   | Calibre book id | **required** | The number in the Calibre-Web book page URL (`.../book/129` → `129`) |
+   | Book id | **required** | The number in the Calibre-Web or Grimmory book page URL (`.../book/129` → `129`) |
    | kepub path (container) | **required to build** | The `.kepub` file as seen *inside* the container — your `MEDIA_ROOT` mount appears at `/media`, so e.g. `/media/books/Author/Title.kepub` |
    | audio mp3 path (container) | **required to build** | The audiobook file, same rule: `/media/audiobooks/.../Title.mp3` |
    | ABS library item id | **required to sync** | From the Audiobookshelf web app: open the audiobook and copy the id from the URL (`.../item/<id>`) |
@@ -110,10 +111,20 @@ position between the two formats is a table lookup.
 | Variable | Meaning |
 | --- | --- |
 | `MEDIA_ROOT` | Audiobook library root (read-only mount) |
-| `CALIBRE_DB` | Path to Calibre-Web's `app.db` inside the container |
+| `CALIBRE_DB` | Calibre-Web only: path to `app.db` inside the container (optional) |
 | `ABS_URL` / `ABS_TOKEN` | Audiobookshelf server and API token |
-| `KOBO_USER_ID` | Calibre-Web user whose reading state is synced |
+| `KOBO_USER_ID` | Calibre-Web only: user whose reading state is synced |
 | `WHISPERSYNC_ALLOW_ABS_WRITE` | `0` = never write to Audiobookshelf (default) |
+
+## Using Grimmory
+
+Grimmory can call this service directly, so no patch and no `app.db` mount are needed.
+Grimmory sends its own Kobo position with each request, and the service answers with
+the audio-derived position. The endpoints Grimmory uses are `GET /api/mapped-ids`,
+`GET /position/<book_id>?kobo_progress_percent=<n>` and `POST /push-to-abs/<book_id>`.
+Use the Grimmory book id as the **Book id**, and give the service the same kepub that
+Grimmory serves to the device (same `kepubify` version), because the koboSpan ids
+must match.
 
 ## Support
 

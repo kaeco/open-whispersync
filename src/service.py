@@ -2,8 +2,8 @@
 
 - Web UI to list mapped books, add a book, kick off / monitor a map build.
 - Read-only sync-state debug view per book.
-- POST /sync/<book_id>: the endpoint the patched calibre-web cps/kobo.py calls during a
-  native Kobo sync. Performs newest-wins reconciliation and returns a decision. The two
+- POST /sync/<book_id>: the endpoint a Kobo host calls during a native Kobo sync (the
+  patched calibre-web cps/kobo.py, or Grimmory's built-in client). Performs newest-wins reconciliation and returns a decision. The two
   persistent-write paths (app.db bookmark, ABS position POST) are approval-gated and OFF
   by default — this endpoint returns what SHOULD happen; it does not silently mutate.
 """
@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Optional
 
 from fastapi import FastAPI, Body, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
@@ -27,6 +28,16 @@ WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 # in-memory handle on the most recent build subprocess per book
 _BUILD_PROCS: dict[str, subprocess.Popen] = {}
+
+
+def _stored_kobo_state(book_id):
+    """Kobo state read from Calibre-Web's app.db, or None when no db is mounted.
+
+    Grimmory does not need the db: it sends its own Kobo state in each request.
+    """
+    if not config.CALIBRE_DB or not os.path.exists(config.CALIBRE_DB):
+        return None
+    return calibre_db.get_kobo_state(book_id)
 
 
 def _iso_or_epoch(v):
@@ -79,8 +90,8 @@ def api_books():
 
 @app.get("/api/mapped-ids")
 def api_mapped_ids():
-    """Lightweight list of calibre book ids that have a built map. The kobo.py hook
-    fetches this once per sync so it only reconciles mapped books."""
+    """Lightweight list of book ids (Grimmory or Calibre) that have a built map. The
+    Kobo host fetches this once per sync so it only reconciles mapped books."""
     ids = [bid for bid in config.load_books() if mapstore.has_map(bid)]
     return {"ids": ids}
 
@@ -103,9 +114,9 @@ def _abs_item_id_or_400(book: dict) -> str:
 
 @app.post("/api/books")
 def api_add_book(body: dict = Body(...)):
-    bid = str(body.get("calibre_book_id") or body.get("book_id") or "").strip()
+    bid = str(body.get("book_id") or body.get("calibre_book_id") or "").strip()
     if not bid:
-        raise HTTPException(400, "calibre_book_id required")
+        raise HTTPException(400, "book_id required")
     entry = {k: body.get(k) for k in (
         "title", "author", "kepub_path", "audio_path", "abs_library_item_id",
         "abs_media_id", "abs_library_id", "abs_item_json") if body.get(k) is not None}
@@ -120,7 +131,7 @@ def api_add_book(body: dict = Body(...)):
                 confine_path(entry[k], roots, k)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    entry["calibre_book_id"] = int(bid) if bid.isdigit() else bid
+    entry["book_id"] = int(bid) if bid.isdigit() else bid
     saved = config.upsert_book(bid, entry)
     return {"ok": True, "book_id": bid, "book": saved}
 
@@ -169,7 +180,7 @@ def api_sync_state(book_id: str):
         raise HTTPException(404, "unknown book")
     kobo = None
     try:
-        kobo = calibre_db.get_kobo_state(book_id)
+        kobo = _stored_kobo_state(book_id)
     except Exception as e:
         kobo = {"error": str(e)}
     audio = None
@@ -195,7 +206,7 @@ def api_sync_state(book_id: str):
 
 # ---------------- computed audio->Kobo position (read-only) ----------------
 @app.get("/position/{book_id}")
-def api_position(book_id: str):
+def api_position(book_id: str, kobo_progress_percent: Optional[float] = None):
     """Fetch the LIVE Audiobookshelf currentTime and translate it to a Kobo locator via
     the map. Read-only: computes what a pull_to_kobo would write, without writing.
 
@@ -217,8 +228,10 @@ def api_position(book_id: str):
     loc = bmap.audio_to_locator(audio["current_time"])
     if loc is None:
         raise HTTPException(422, "audio time not in map")
-    kobo = calibre_db.get_kobo_state(book_id)
-    kobo_pct = (kobo or {}).get("progress_percent")
+    kobo = _stored_kobo_state(book_id)
+    # Grimmory passes its own whole-book % so no database access is needed
+    kobo_pct = (kobo_progress_percent if kobo_progress_percent is not None
+                else (kobo or {}).get("progress_percent"))
     return {
         "book_id": book_id,
         "audio_current_time": audio["current_time"],
@@ -309,7 +322,7 @@ def api_push_to_abs(book_id: str, body: dict = Body(...)):
     return decision
 
 
-# ---------------- the calibre-web hook endpoint ----------------
+# ---------------- the Kobo host sync endpoint ----------------
 @app.post("/sync/{book_id}")
 def api_sync(book_id: str, body: dict = Body(default={})):
     book = config.get_book(book_id)
@@ -326,7 +339,7 @@ def api_sync(book_id: str, body: dict = Body(default={})):
             k.get("progress_percent"), k.get("content_source_progress_percent"),
             _iso_or_epoch(k.get("last_modified")))
     else:
-        cur = calibre_db.get_kobo_state(book_id)
+        cur = _stored_kobo_state(book_id)
         kobo = KoboState(
             (cur or {}).get("location_source"), (cur or {}).get("location_value"),
             (cur or {}).get("progress_percent"),

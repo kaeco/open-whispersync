@@ -19,6 +19,6 @@ services:
       - ./data:/app/data
       # EDIT: your audiobook library (must match MEDIA_ROOT in .env)
       - /path/to/your/audiobooks:/media:ro
-      # EDIT: directory holding Calibre-Web's app.db
-      - /path/to/calibre-web/config:/calibre:ro
+      # Calibre-Web ONLY (not needed for Grimmory): directory holding app.db
+      #- /path/to/calibre-web/config:/calibre:ro
     command: ["uvicorn", "src.service:app", "--host", "0.0.0.0", "--port", "3005"]
