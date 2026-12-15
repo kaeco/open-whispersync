@@ -59,7 +59,7 @@ def get_item(library_item_id: str) -> dict:
     except ValueError:
         # Not JSON: usually ABS_URL points at a web page or proxy, not the ABS API.
         # Describe the reply without ever echoing the token.
-        where = r.url if r.url != url else "no redirect"
+        where = r.url.split("?")[0] if r.url != url else "no redirect"  # drop query strings
         raise RuntimeError(
             f"Audiobookshelf did not return JSON for {url} "
             f"(HTTP {r.status_code}, content-type {r.headers.get('content-type')}, "
