@@ -128,3 +128,24 @@ def test_get_item_calls_items_endpoint(monkeypatch):
     monkeypatch.setattr(abs_client.requests, "get", fake_get)
     assert abs_client.get_item("li_abc123") == {"media": {"chapters": []}}
     assert seen["url"] == "http://abs:13378/api/items/li_abc123"
+
+
+def test_get_item_non_json_reply_explains_itself(monkeypatch):
+    import pytest
+    from src import abs_client, config
+
+    class R:
+        status_code = 200
+        url = "http://abs:13378/login"
+        headers = {"content-type": "text/html"}
+        text = "<html>please log in</html>"
+        def raise_for_status(self): pass
+        def json(self): raise ValueError("no json")
+
+    monkeypatch.setattr(config, "ABS_URL", "http://abs:13378")
+    monkeypatch.setattr(config, "ABS_TOKEN", "SECRET-TOKEN")
+    monkeypatch.setattr(abs_client.requests, "get", lambda *a, **k: R())
+    with pytest.raises(RuntimeError) as e:
+        abs_client.get_item("li_abc123")
+    msg = str(e.value)
+    assert "text/html" in msg and "/login" in msg and "SECRET-TOKEN" not in msg

@@ -54,7 +54,17 @@ def get_item(library_item_id: str) -> dict:
     url = f"{config.ABS_URL}/api/items/{quote(library_item_id, safe='')}"
     r = requests.get(url, headers=_headers(), timeout=TIMEOUT)
     r.raise_for_status()
-    return r.json()
+    try:
+        return r.json()
+    except ValueError:
+        # Not JSON: usually ABS_URL points at a web page or proxy, not the ABS API.
+        # Describe the reply without ever echoing the token.
+        where = r.url if r.url != url else "no redirect"
+        raise RuntimeError(
+            f"Audiobookshelf did not return JSON for {url} "
+            f"(HTTP {r.status_code}, content-type {r.headers.get('content-type')}, "
+            f"final address: {where}). Start of reply: {r.text[:150]!r}. "
+            "Check ABS_URL points at Audiobookshelf itself, e.g. http://NAS-IP:13378")
 
 
 def post_progress(library_item_id: str, current_time: float, approved: bool = False) -> dict:
