@@ -149,3 +149,30 @@ def test_get_item_non_json_reply_explains_itself(monkeypatch):
         abs_client.get_item("li_abc123")
     msg = str(e.value)
     assert "text/html" in msg and "/login" in msg and "SECRET-TOKEN" not in msg
+
+
+def test_chapter_docs_chosen_by_size_when_names_do_not_match():
+    from types import SimpleNamespace as D
+    from src.chapter_map import build_mapping
+    docs = [D(href="OEBPS/cover.xhtml", char_len=40, spine_index=0, fragments=[]),
+            D(href="OEBPS/copyright.xhtml", char_len=900, spine_index=1, fragments=[])]
+    docs += [D(href=f"OEBPS/part{i:04d}.xhtml", char_len=15000 + 400 * i,
+               spine_index=i + 2, fragments=[]) for i in range(5)]
+    audio = [{"index": i, "start": i * 1000.0, "end": (i + 1) * 1000.0, "dur": 1000.0,
+              "title": f"Chapter {i + 1}"} for i in range(5)]
+    for i, a in enumerate(audio):
+        a["dur"] = (15000 + 400 * i) / 14.5   # steady narration rate
+        a["end"] = a["start"] + a["dur"]
+    mapping, ev = build_mapping(docs, audio)
+    assert ev["doc_selection"] == "size"
+    assert ev["mapped_count"] == 5 and ev["verdict"] == "STRONG"
+    assert mapping[0]["doc_href"].endswith("part0000.xhtml")
+
+
+def test_no_chapter_like_docs_is_suspect_not_a_crash():
+    from types import SimpleNamespace as D
+    from src.chapter_map import build_mapping
+    docs = [D(href="a.xhtml", char_len=10, spine_index=0, fragments=[])]
+    audio = [{"index": 0, "start": 0.0, "end": 100.0, "dur": 100.0, "title": "x"}]
+    _, ev = build_mapping(docs, audio)
+    assert ev["verdict"] == "SUSPECT" and ev["mapped_count"] == 0

@@ -110,6 +110,15 @@ class Job:
         self.log(f"Unmapped audio: {evidence['unmapped_audio_indices']}  "
                  f"outliers: {evidence['outliers']}")
         if evidence["verdict"] == "SUSPECT":
+            self.log(f"Chapter docs chosen by {evidence.get('doc_selection')}: "
+                     f"{evidence['n_ebook_chapter_docs']} docs vs "
+                     f"{evidence['n_audio_chapters']} audio chapters")
+            self.log("Book sections (spine order, characters):")
+            for d in spine_docs[:90]:
+                self.log(f"  {d.char_len:>8}  {d.href}")
+            self.log("Audio chapters (seconds, title):")
+            for c in chapters[:90]:
+                self.log(f"  {c['dur']:>8.0f}  {c['title']}")
             raise RuntimeError(
                 f"chapter mapping SUSPECT (cv={evidence['chars_per_sec_cv']}); "
                 "refusing to align. Inspect evidence json.")

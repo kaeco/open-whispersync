@@ -19,6 +19,21 @@ def is_chapter_doc(href: str) -> bool:
     return bool(CHAPTER_FN.search(href.split("/")[-1]))
 
 
+# Used only when file names do not follow the "<n>_Chapter_" pattern: a spine doc with at
+# least this many characters is treated as a chapter. Front matter (cover, title page,
+# copyright, dedication) is far shorter. A wrong guess shifts the pairing, which the
+# chars-per-second check below then rejects as SUSPECT instead of aligning badly.
+MIN_CHAPTER_CHARS = 1500
+
+
+def select_chapter_docs(spine_docs):
+    """Return (docs, how). Prefer the file-name pattern; otherwise pick by length."""
+    named = [d for d in spine_docs if is_chapter_doc(d.href)]
+    if len(named) >= 2:
+        return named, "filename"
+    return [d for d in spine_docs if d.char_len >= MIN_CHAPTER_CHARS], "size"
+
+
 def _cv(pairs):
     """pairs: list[(audio_dur, char_len)] -> coefficient of variation of chars/sec."""
     rates = [c / d for d, c in pairs if d > 0 and c > 0]
@@ -31,7 +46,7 @@ def _cv(pairs):
 def build_mapping(spine_docs, audio_chapters):
     """spine_docs: ordered list[SpineDoc]; audio_chapters: ordered list of dicts with
     'index','start','end','dur','title'. Returns (mapping, evidence)."""
-    chapter_docs = [d for d in spine_docs if is_chapter_doc(d.href)]
+    chapter_docs, doc_selection = select_chapter_docs(spine_docs)
     n_audio = len(audio_chapters)
     n_docs = len(chapter_docs)
 
@@ -56,6 +71,8 @@ def build_mapping(spine_docs, audio_chapters):
             if best is None or cand[0] < best[0]:
                 best = cand
 
+    if best is None:   # no chapter-like docs at all
+        best = (float("inf"), 0.0, 0, 0, 0)
     cv, mean_cps, a_off, d_off, count = best
 
     mapping = []
@@ -97,6 +114,7 @@ def build_mapping(spine_docs, audio_chapters):
     evidence = {
         "n_audio_chapters": n_audio,
         "n_ebook_chapter_docs": n_docs,
+        "doc_selection": doc_selection,
         "chosen_audio_offset": a_off,
         "chosen_doc_offset": d_off,
         "mapped_count": count,
