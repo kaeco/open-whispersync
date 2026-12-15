@@ -100,3 +100,13 @@ def test_locator_lookup_never_guesses_across_chapters():
     _write_map("42")
     m = mapstore.load_map("42")
     assert m.locator_to_audio("OEBPS/other.xhtml", "kobo.9.9") is None
+
+
+def test_blank_optional_fields_are_ignored(client):
+    """The web form sends "" for fields left empty; that must not fail validation."""
+    resp = client.post("/api/books", json={
+        "book_id": "77", "title": "", "abs_media_id": "",
+        "abs_library_item_id": "li_abc123"})
+    assert resp.status_code == 200, resp.text
+    book = resp.json()["book"]
+    assert "abs_media_id" not in book and "title" not in book

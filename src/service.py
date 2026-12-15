@@ -119,7 +119,9 @@ def api_add_book(body: dict = Body(...)):
         raise HTTPException(400, "book_id required")
     entry = {k: body.get(k) for k in (
         "title", "author", "kepub_path", "audio_path", "abs_library_item_id",
-        "abs_media_id", "abs_library_id", "abs_item_json") if body.get(k) is not None}
+        "abs_media_id", "abs_library_id", "abs_item_json")
+        # blank optional fields (the web form sends "") are treated as not given
+        if body.get(k) is not None and body.get(k) != ""}
     # VELNAR security report: ids go into token-bearing ABS URLs, paths are opened by
     # the map builder. Reject anything that is not a plain id or escapes the roots.
     try:
