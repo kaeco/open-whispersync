@@ -1,7 +1,9 @@
 # whispersync — forced-alignment toolchain (aeneas + espeak + ffmpeg) + FastAPI service
-# Python 3.8 / Debian bullseye chosen deliberately: aeneas 1.7.3.75 (2017, last release)
+# Python 3.8 chosen deliberately: aeneas 1.7.3.75 (2017, last release)
 # breaks on Python 3.10+ (collections.MutableSequence removed). 3.8 keeps it happy.
-FROM python:3.8-slim-bullseye
+# Debian 12 (bookworm), not 11: bullseye reached end of life on 31 August 2026 and its
+# security repository no longer serves packages, so apt-get fails on a bullseye base.
+FROM python:3.8-slim-bookworm
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
