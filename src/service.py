@@ -226,7 +226,7 @@ def api_position(book_id: str, kobo_progress_percent: Optional[float] = None):
         raise HTTPException(400, "ABS not configured")
     audio = abs_client.get_progress(_abs_item_id_or_400(book))
     if not audio or audio.get("current_time") is None:
-        raise HTTPException(502, "no ABS progress")
+        raise HTTPException(502, "no ABS progress: Audiobookshelf has no listening position for this item under the user that owns ABS_TOKEN. Play the book in Audiobookshelf as that user, then try again.")
     loc = bmap.audio_to_locator(audio["current_time"])
     if loc is None:
         raise HTTPException(422, "audio time not in map")
