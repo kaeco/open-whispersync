@@ -244,3 +244,16 @@ def test_short_page_repeating_a_title_is_not_taken_as_the_chapter():
     assert mapping[0]["doc_href"] == "ch2.html" and ev["verdict"] == "STRONG"
 
 
+def test_split_keeps_aac_as_m4a(tmp_path, monkeypatch):
+    from src import audio_split
+    calls = []
+    monkeypatch.setattr(audio_split, "_run", lambda cmd: calls.append(cmd))
+    res = audio_split.split("/media/a/Book.m4b",
+                            [{"index": 1, "start": 12.0, "end": 40.0, "title": "t"}],
+                            str(tmp_path))
+    assert res[0]["path"].endswith("ch_001.m4a")
+    assert "-vn" in calls[0] and "copy" in calls[0]
+    res = audio_split.split("/media/a/Book.opus",
+                            [{"index": 1, "start": 0.0, "end": 5.0, "title": "t"}],
+                            str(tmp_path))
+    assert res[0]["path"].endswith("ch_001.mp3") and "libmp3lame" in calls[1]

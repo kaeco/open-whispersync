@@ -53,13 +53,24 @@ def split(audio_path: str, chapters: list, out_dir: str) -> list:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     result = []
+    ext = Path(audio_path).suffix.lower()
+    if ext == ".mp3":
+        seg_ext, codec = ".mp3", ["-c", "copy"]
+    elif ext in (".m4b", ".m4a", ".mp4", ".aac"):
+        # AAC cannot be stream-copied into an MP3 container; keep it as AAC in an m4a.
+        seg_ext, codec = ".m4a", ["-c", "copy"]
+    else:
+        # anything else (opus, ogg, flac ...): re-encode once to MP3
+        seg_ext, codec = ".mp3", ["-c:a", "libmp3lame", "-q:a", "4"]
     for c in chapters:
-        seg_path = out / f"ch_{c['index']:03d}.mp3"
+        seg_path = out / f"ch_{c['index']:03d}{seg_ext}"
         dur = c["end"] - c["start"]
-        # -ss before -i: fast+accurate input seek; -t duration; stream copy.
+        # -ss before -i: fast+accurate input seek; -t duration. Audio only: no cover art
+        # or whole-book chapter list is carried into the piece.
         _run([
             "ffmpeg", "-y", "-ss", f"{c['start']:.3f}", "-i", audio_path,
-            "-t", f"{dur:.3f}", "-map", "0:a", "-c", "copy", str(seg_path),
+            "-t", f"{dur:.3f}", "-map", "0:a:0", "-vn", "-map_chapters", "-1",
+            *codec, str(seg_path),
         ])
         result.append({**c, "dur": dur, "path": str(seg_path)})
     return result
