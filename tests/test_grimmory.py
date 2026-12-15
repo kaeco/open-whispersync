@@ -176,3 +176,12 @@ def test_no_chapter_like_docs_is_suspect_not_a_crash():
     audio = [{"index": 0, "start": 0.0, "end": 100.0, "dur": 100.0, "title": "x"}]
     _, ev = build_mapping(docs, audio)
     assert ev["verdict"] == "SUSPECT" and ev["mapped_count"] == 0
+
+def test_build_stops_clearly_when_abs_has_no_chapters(tmp_path, monkeypatch):
+    import json
+    from src import audio_split
+    item = tmp_path / "item.json"
+    item.write_text(json.dumps({"media": {"chapters": [], "audioFiles": []}}))
+    assert audio_split.abs_chapters(str(item)) == []
+
+

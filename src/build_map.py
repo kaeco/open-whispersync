@@ -78,13 +78,15 @@ class Job:
             (config.WORK_DIR, config.MEDIA_ROOT), "abs_item_json"))
 
         # Fetch the Audiobookshelf item (chapters) ourselves when no JSON was supplied.
-        if not Path(abs_item_json).exists():
-            item_id = book.get("abs_library_item_id")
-            if not item_id:
-                raise RuntimeError("no ABS library item id and no abs_item_json file")
+        # Refetched on every build so chapters edited in Audiobookshelf are picked up;
+        # a file the registry names explicitly (abs_item_json) is never overwritten.
+        item_id = book.get("abs_library_item_id")
+        if not book.get("abs_item_json") and item_id:
             self.log(f"Fetching chapters for ABS item {item_id}")
             Path(abs_item_json).parent.mkdir(parents=True, exist_ok=True)
             Path(abs_item_json).write_text(json.dumps(abs_client.get_item(item_id)))
+        elif not Path(abs_item_json).exists():
+            raise RuntimeError("no ABS library item id and no abs_item_json file")
 
         # 1. enumerate koboSpans
         self.log(f"Enumerating koboSpans from {kepub_path}")
@@ -95,6 +97,16 @@ class Job:
 
         # 2. audio chapters (ABS authoritative)
         chapters = abs_chapters(abs_item_json)
+        if not chapters:
+            media = json.loads(Path(abs_item_json).read_text()).get("media", {})
+            files = media.get("audioFiles") or []
+            self.log(f"Audiobookshelf has no chapters for this item "
+                     f"({len(files)} audio file(s), "
+                     f"{sum(float(f.get('duration') or 0) for f in files) / 3600:.1f} hours).")
+            raise RuntimeError(
+                "no chapters in Audiobookshelf for this audiobook. The map needs chapter "
+                "start times: add them in Audiobookshelf (book > Edit > Chapters), then "
+                "press Build again.")
         for c in chapters:
             c["dur"] = c["end"] - c["start"]
 
