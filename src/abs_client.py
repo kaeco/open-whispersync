@@ -48,6 +48,15 @@ def get_progress(library_item_id: str) -> dict | None:
     }
 
 
+def get_item(library_item_id: str) -> dict:
+    """GET the library item (read-only). Its media.chapters drive the map build."""
+    check_abs_id(library_item_id, "library_item_id")
+    url = f"{config.ABS_URL}/api/items/{quote(library_item_id, safe='')}"
+    r = requests.get(url, headers=_headers(), timeout=TIMEOUT)
+    r.raise_for_status()
+    return r.json()
+
+
 def post_progress(library_item_id: str, current_time: float, approved: bool = False) -> dict:
     """GATED write. Pushes currentTime to ABS. Raises unless both the env flag and the
     per-call approved flag are set."""

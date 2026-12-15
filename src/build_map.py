@@ -15,7 +15,7 @@ import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import config
+from . import abs_client, config
 from .validate import confine_path
 from .kepub_enum import enumerate_kepub
 from .chapter_map import build_mapping
@@ -76,6 +76,15 @@ class Job:
         abs_item_json = str(confine_path(book.get("abs_item_json") or str(
             config.WORK_DIR / f"abs_item_{self.book_id}.json"),
             (config.WORK_DIR, config.MEDIA_ROOT), "abs_item_json"))
+
+        # Fetch the Audiobookshelf item (chapters) ourselves when no JSON was supplied.
+        if not Path(abs_item_json).exists():
+            item_id = book.get("abs_library_item_id")
+            if not item_id:
+                raise RuntimeError("no ABS library item id and no abs_item_json file")
+            self.log(f"Fetching chapters for ABS item {item_id}")
+            Path(abs_item_json).parent.mkdir(parents=True, exist_ok=True)
+            Path(abs_item_json).write_text(json.dumps(abs_client.get_item(item_id)))
 
         # 1. enumerate koboSpans
         self.log(f"Enumerating koboSpans from {kepub_path}")

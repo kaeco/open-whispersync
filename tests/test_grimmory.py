@@ -110,3 +110,21 @@ def test_blank_optional_fields_are_ignored(client):
     assert resp.status_code == 200, resp.text
     book = resp.json()["book"]
     assert "abs_media_id" not in book and "title" not in book
+
+
+def test_get_item_calls_items_endpoint(monkeypatch):
+    from src import abs_client, config
+    seen = {}
+
+    class R:
+        def raise_for_status(self): pass
+        def json(self): return {"media": {"chapters": []}}
+
+    def fake_get(url, headers=None, timeout=None):
+        seen["url"] = url
+        return R()
+
+    monkeypatch.setattr(config, "ABS_URL", "http://abs:13378")
+    monkeypatch.setattr(abs_client.requests, "get", fake_get)
+    assert abs_client.get_item("li_abc123") == {"media": {"chapters": []}}
+    assert seen["url"] == "http://abs:13378/api/items/li_abc123"
