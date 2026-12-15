@@ -17,6 +17,14 @@ def is_valid_abs_id(value) -> bool:
     return isinstance(value, str) and bool(ABS_ID_RE.fullmatch(value))
 
 
+def check_book_id(value) -> str:
+    """Book ids become file names (maps/<id>.json and so on), so they get the same plain
+    shape as ABS ids: letters, digits, underscore and hyphen only. Raise ValueError if not."""
+    if not is_valid_abs_id(value):
+        raise ValueError(f"invalid book id: must match {ABS_ID_RE.pattern}")
+    return value
+
+
 def check_abs_id(value, field: str = "abs id") -> str:
     """Return value if it is a safe ABS id, else raise ValueError."""
     if not is_valid_abs_id(value):

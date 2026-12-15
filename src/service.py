@@ -20,7 +20,7 @@ from fastapi import FastAPI, Body, HTTPException, Query
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 
 from . import config, mapstore, abs_client, calibre_db, xpointer
-from .validate import check_abs_id, confine_path, is_valid_abs_id
+from .validate import check_abs_id, check_book_id, confine_path, is_valid_abs_id
 from .reconcile import reconcile, KoboState, AudioState
 
 app = FastAPI(title="whispersync")
@@ -149,6 +149,57 @@ def api_build(book_id: str):
                          cwd=str(Path(__file__).resolve().parent.parent))
     _BUILD_PROCS[book_id] = p
     return {"ok": True, "book_id": book_id, "pid": p.pid}
+
+
+def _building(book_id: str) -> bool:
+    proc = _BUILD_PROCS.get(book_id)
+    return bool(proc and proc.poll() is None)
+
+
+@app.delete("/api/books/{book_id}/map")
+def api_delete_map(book_id: str):
+    """Delete a book's map and build files. The book stays in the list and can be rebuilt."""
+    try:
+        check_book_id(book_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    book = config.get_book(book_id)
+    if _building(book_id):
+        raise HTTPException(409, "a build is running for this book; wait for it to finish")
+    removed = mapstore.delete_map_files(book_id, keep_abs_item=bool(book and book.get("abs_item_json")))
+    if not book and not removed:
+        raise HTTPException(404, "unknown book")
+    _BUILD_PROCS.pop(book_id, None)
+    return {"ok": True, "book_id": book_id, "removed": removed, "in_list": bool(book)}
+
+
+@app.delete("/api/books/{book_id}")
+def api_delete_book(book_id: str):
+    """Take a book off the list and delete its map and build files. The book's own kepub
+    and audio files are never touched."""
+    books = config.load_books()
+    book = books.get(book_id)
+    try:
+        check_book_id(book_id)
+        valid = True
+    except ValueError as e:
+        # an entry saved before ids were checked can still be taken off the list, but no
+        # files are deleted for an id that could stand for a path
+        if book is None:
+            raise HTTPException(400, str(e))
+        valid = False
+    if _building(book_id):
+        raise HTTPException(409, "a build is running for this book; wait for it to finish")
+    removed = []
+    if valid:
+        removed = mapstore.delete_map_files(book_id, keep_abs_item=bool(book and book.get("abs_item_json")))
+    if book is None and not removed:
+        raise HTTPException(404, "unknown book")
+    if book is not None:
+        books.pop(book_id)
+        config.save_books(books)
+    _BUILD_PROCS.pop(book_id, None)
+    return {"ok": True, "book_id": book_id, "removed": removed, "in_list": False}
 
 
 def _status(book_id):

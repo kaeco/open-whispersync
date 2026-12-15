@@ -10,10 +10,12 @@ from __future__ import annotations
 import bisect
 import json
 import posixpath
+import shutil
 from pathlib import Path
 from urllib.parse import unquote
 
 from . import config
+from .validate import check_book_id
 
 
 def _chapter_file(source) -> str:
@@ -87,6 +89,32 @@ def map_path(book_id) -> Path:
 
 def has_map(book_id) -> bool:
     return map_path(book_id).exists()
+
+
+def delete_map_files(book_id, keep_abs_item: bool = False) -> list:
+    """Remove everything a map build leaves behind for one book: the map, the build status,
+    log and evidence, the cached ABS item file and the split audio segments.
+
+    This never touches the book's own kepub or audio files, which the registry only points
+    at. keep_abs_item=True leaves abs_item_<id>.json alone, for a registry entry that names
+    that file itself (the builder never overwrites such a file, so a delete must not either).
+    Returns the names removed. Raises ValueError for an id that is not a plain id.
+    """
+    bid = check_book_id(str(book_id))
+    removed = []
+    patterns = [(config.MAPS_DIR, f"{bid}.json*"), (config.WORK_DIR, f"build-{bid}.*")]
+    if not keep_abs_item:
+        patterns.append((config.WORK_DIR, f"abs_item_{bid}.json"))
+    for folder, pattern in patterns:
+        for p in sorted(folder.glob(pattern)):
+            if p.is_file() and not p.is_symlink():
+                p.unlink()
+                removed.append(p.name)
+    segments = config.AUDIO_CHAPTERS_DIR / bid
+    if segments.is_dir() and not segments.is_symlink():
+        shutil.rmtree(segments)
+        removed.append(bid + "/")
+    return removed
 
 
 def load_map(book_id) -> BookMap | None:
