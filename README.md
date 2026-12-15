@@ -126,6 +126,15 @@ Use the Grimmory book id as the **Book id**, and give the service the same kepub
 Grimmory serves to the device (same `kepubify` version), because the koboSpan ids
 must match.
 
+### Using KOReader
+
+With Grimmory's KOReader sync server in front of it, KOReader works too. Grimmory calls
+`GET /koreader/position/<book_id>?xpointer=<path>&percentage=<0-1>` (is the audio ahead of KOReader,
+and where) and `POST /koreader/push-to-abs/<book_id>` with `{"xpointer": "<path>"}`. KOReader positions
+are paths such as `/body/DocFragment[25]/body/div/div/p[4]/span/span[4]/text().7`; the service maps them
+to the koboSpan ids in the map and back. Use the **same kepub file** in KOReader that you gave the
+service as the kepub path.
+
 ## Support
 
 If this project saved your reading spot or saved you from buying into a

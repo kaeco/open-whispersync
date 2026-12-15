@@ -16,10 +16,10 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, Body, HTTPException
+from fastapi import FastAPI, Body, HTTPException, Query
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 
-from . import config, mapstore, abs_client, calibre_db
+from . import config, mapstore, abs_client, calibre_db, xpointer
 from .validate import check_abs_id, confine_path, is_valid_abs_id
 from .reconcile import reconcile, KoboState, AudioState
 
@@ -322,6 +322,86 @@ def api_push_to_abs(book_id: str, body: dict = Body(...)):
         decision["pushed"] = False
         decision["gated"] = str(e)      # DRY RUN — nothing was written to ABS
     return decision
+
+
+# ---------------- KOReader (progress sync via Grimmory) ----------------
+_KO_FORWARD_EPS_PCT = 0.1   # audio must be this many whole-book percent ahead to be offered
+
+
+def _kepub_index_or_400(book: dict):
+    try:
+        path = confine_path(book.get("kepub_path"), (config.MEDIA_ROOT,), "kepub_path")
+        return xpointer.load_index(str(path))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except (OSError, KeyError) as e:
+        raise HTTPException(500, f"cannot read kepub: {e}")
+
+
+@app.get("/koreader/position/{book_id}")
+def api_koreader_position(book_id: str, xpointer_value: Optional[str] = Query(None, alias="xpointer"),
+                          percentage: Optional[float] = None):
+    """Where the audiobook is, as a KOReader position, and whether it is ahead of the
+    position KOReader last saved (xpointer, and percentage as 0-1). Forward-only: this
+    only reports audio_ahead=true when the audio is clearly further on."""
+    book = config.get_book(book_id)
+    if not book:
+        raise HTTPException(404, "unknown book")
+    bmap = mapstore.load_map(book_id)
+    if bmap is None:
+        raise HTTPException(404, "no map for book")
+    if not (book.get("abs_library_item_id") and config.ABS_TOKEN):
+        raise HTTPException(400, "ABS not configured")
+    audio = abs_client.get_progress(_abs_item_id_or_400(book))
+    if not audio or audio.get("current_time") is None:
+        raise HTTPException(502, "no ABS progress")
+    loc = bmap.audio_to_locator(audio["current_time"])
+    if loc is None:
+        raise HTTPException(422, "audio time not in map")
+    idx = _kepub_index_or_400(book)
+    audio_xp = idx.xpointer_for(loc["location_source"], loc["location_value"])
+    if audio_xp is None:
+        raise HTTPException(422, "audio position not found in kepub")
+    audio_pct = float(loc["progress_percent"])
+
+    device_pct, device_found = None, False
+    if xpointer_value:
+        r = idx.resolve(xpointer_value)
+        frag = bmap.locator_to_audio(r["href"], r["span_id"]) if r else None
+        if frag is not None:
+            device_pct, device_found = float(frag["progress_percent"]), True
+        ahead = bool(device_found and audio_pct > device_pct + _KO_FORWARD_EPS_PCT)
+    else:
+        ahead = audio_pct > _KO_FORWARD_EPS_PCT      # KOReader has no saved position yet
+
+    if percentage is not None and device_found:
+        out_pct = percentage + (audio_pct - device_pct) / 100.0
+    else:
+        out_pct = audio_pct / 100.0
+    return {
+        "book_id": book_id,
+        "audio_ahead": ahead,
+        "xpointer": audio_xp,
+        "percentage": round(min(max(out_pct, 0.0), 1.0), 6),
+        "audio_progress_percent": audio_pct,
+        "device_progress_percent": device_pct,
+        "device_position_found": device_found,
+        "audio_current_time": audio["current_time"],
+    }
+
+
+@app.post("/koreader/push-to-abs/{book_id}")
+def api_koreader_push(book_id: str, body: dict = Body(...)):
+    """KOReader saved a position: turn it into a sentence and treat it like a Kobo one.
+    Same gates as /push-to-abs: dry run unless WHISPERSYNC_ALLOW_ABS_WRITE=1, never backward."""
+    book = config.get_book(book_id)
+    if not book:
+        raise HTTPException(404, "unknown book")
+    r = _kepub_index_or_400(book).resolve(str(body.get("xpointer") or ""))
+    if r is None:
+        return {"action": "noop", "reason": "position not in kepub"}
+    return api_push_to_abs(book_id, {"location_source": r["href"],
+                                     "location_value": r["span_id"]})
 
 
 # ---------------- the Kobo host sync endpoint ----------------
