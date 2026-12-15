@@ -154,10 +154,10 @@ def test_get_item_non_json_reply_explains_itself(monkeypatch):
 def test_chapter_docs_chosen_by_size_when_names_do_not_match():
     from types import SimpleNamespace as D
     from src.chapter_map import build_mapping
-    docs = [D(href="OEBPS/cover.xhtml", char_len=40, spine_index=0, fragments=[]),
-            D(href="OEBPS/copyright.xhtml", char_len=900, spine_index=1, fragments=[])]
+    docs = [D(href="OEBPS/cover.xhtml", char_len=40, spine_index=0, fragments=[], text=""),
+            D(href="OEBPS/copyright.xhtml", char_len=900, spine_index=1, fragments=[], text="")]
     docs += [D(href=f"OEBPS/part{i:04d}.xhtml", char_len=15000 + 400 * i,
-               spine_index=i + 2, fragments=[]) for i in range(5)]
+               spine_index=i + 2, fragments=[], text="") for i in range(5)]
     audio = [{"index": i, "start": i * 1000.0, "end": (i + 1) * 1000.0, "dur": 1000.0,
               "title": f"Chapter {i + 1}"} for i in range(5)]
     for i, a in enumerate(audio):
@@ -172,10 +172,11 @@ def test_chapter_docs_chosen_by_size_when_names_do_not_match():
 def test_no_chapter_like_docs_is_suspect_not_a_crash():
     from types import SimpleNamespace as D
     from src.chapter_map import build_mapping
-    docs = [D(href="a.xhtml", char_len=10, spine_index=0, fragments=[])]
+    docs = [D(href="a.xhtml", char_len=10, spine_index=0, fragments=[], text="")]
     audio = [{"index": 0, "start": 0.0, "end": 100.0, "dur": 100.0, "title": "x"}]
     _, ev = build_mapping(docs, audio)
     assert ev["verdict"] == "SUSPECT" and ev["mapped_count"] == 0
+
 
 def test_build_stops_clearly_when_abs_has_no_chapters(tmp_path, monkeypatch):
     import json
@@ -185,3 +186,41 @@ def test_build_stops_clearly_when_abs_has_no_chapters(tmp_path, monkeypatch):
     assert audio_split.abs_chapters(str(item)) == []
 
 
+def _doc(href, idx, title, chars):
+    from types import SimpleNamespace as D
+    body = (title + " " + "word " * 80) if title else ""
+    return D(href=href, char_len=chars, spine_index=idx, fragments=[], text=body)
+
+
+def test_titles_pair_chapters_despite_filler_sections_between():
+    from src.chapter_map import build_mapping
+    titles = ["Newboy", "Covenant", "Apprenticeship", "Loyalties", "Chivalry\u2019s Shadow"]
+    docs = [_doc("titlepage.html", 0, "", 0), _doc("s001.html", 1, "Copyright", 900)]
+    audio, i = [], 0
+    audio.append({"index": 0, "start": 0.0, "end": 13.0, "dur": 13.0, "title": "Opening Credits"})
+    t = 13.0
+    for n, name in enumerate(titles, start=1):
+        chars = 30000 + n * 1500
+        docs.append(_doc(f"s{10 + n}.html", len(docs), f"{name}", chars))
+        if n == 3:   # a short unrelated section between two chapters
+            docs.append(_doc("filler.html", len(docs), "Part Two", 1784))
+        dur = chars / 14.5
+        audio.append({"index": n, "start": t, "end": t + dur, "dur": dur,
+                      "title": f"Chapter {n}: {name.replace(chr(0x2019), chr(0x2019))}"})
+        t += dur
+    audio.append({"index": 6, "start": t, "end": t + 84, "dur": 84.0, "title": "Closing Credits"})
+    mapping, ev = build_mapping(docs, audio)
+    assert ev["pairing_method"] == "title"
+    assert ev["mapped_count"] == 5 and ev["verdict"] == "STRONG"
+    assert [m["doc_href"] for m in mapping] == ["s11.html", "s12.html", "s13.html",
+                                                "s14.html", "s15.html"]
+    assert ev["unmapped_audio_indices"] == [0, 6]
+
+
+def test_wrong_titles_do_not_force_a_pairing():
+    from src.chapter_map import build_mapping
+    docs = [_doc(f"s{i}.html", i, f"Unrelated {i}", 20000) for i in range(4)]
+    audio = [{"index": i, "start": i * 100.0, "end": i * 100.0 + 100, "dur": 100.0,
+              "title": f"Chapter {i}: Something Else {i}"} for i in range(4)]
+    _, ev = build_mapping(docs, audio)
+    assert ev["pairing_method"] == "position"

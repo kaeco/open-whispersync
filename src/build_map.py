@@ -116,7 +116,7 @@ class Job:
         (config.WORK_DIR / f"build-{self.book_id}.evidence.json").write_text(
             json.dumps({"mapping": mapping, "evidence": evidence}, indent=2))
         self.set(evidence=evidence)
-        self.log(f"Chapter map: {evidence['mapped_count']} pairs, "
+        self.log(f"Chapter map ({evidence['pairing_method']}): {evidence['mapped_count']} pairs, "
                  f"cps_mean={evidence['chars_per_sec_mean']} "
                  f"cv={evidence['chars_per_sec_cv']} verdict={evidence['verdict']}")
         self.log(f"Unmapped audio: {evidence['unmapped_audio_indices']}  "

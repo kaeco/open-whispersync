@@ -43,46 +43,89 @@ def _cv(pairs):
     return (st.pstdev(rates) / m if m else float("inf")), m
 
 
-def build_mapping(spine_docs, audio_chapters):
-    """spine_docs: ordered list[SpineDoc]; audio_chapters: ordered list of dicts with
-    'index','start','end','dur','title'. Returns (mapping, evidence)."""
-    chapter_docs, doc_selection = select_chapter_docs(spine_docs)
-    n_audio = len(audio_chapters)
-    n_docs = len(chapter_docs)
+_QUOTES = re.compile("[\u2018\u2019\u201b'`]")
+_NON_ALNUM = re.compile(r"[^a-z0-9]+")
+HEAD_CHARS = 200          # how much of a doc's opening text may hold its chapter title
+MIN_TITLE_CHARS = 4
 
+
+def _squash(text: str) -> str:
+    """Lower-case, drop apostrophes, turn every other symbol into a single space."""
+    t = _QUOTES.sub("", text.lower())
+    return _NON_ALNUM.sub(" ", t).strip()
+
+
+def _title_key(title: str) -> str:
+    """'Chapter 2: Newboy' -> 'newboy'; a title with no colon is used whole."""
+    part = title.split(":", 1)[1] if ":" in title else title
+    return _squash(part)
+
+
+def pair_by_title(spine_docs, audio_chapters):
+    """Pair audio chapters with the docs whose opening text holds the chapter title.
+
+    Walks forward only, so pairs stay in reading order. Audio chapters with no matching
+    doc (credits, say) and docs with no audio chapter (front matter, extras) are simply
+    left unpaired. Returns list[(audio_chapter, doc)]."""
+    heads = [(" " + _squash(d.text[:HEAD_CHARS]) + " ") for d in spine_docs]
+    pairs, cursor = [], 0
+    for ac in audio_chapters:
+        key = _title_key(ac["title"])
+        if len(key) < MIN_TITLE_CHARS:
+            continue
+        needle = " " + key + " "
+        for j in range(cursor, len(spine_docs)):
+            if spine_docs[j].char_len > 0 and needle in heads[j]:
+                pairs.append((ac, spine_docs[j]))
+                cursor = j + 1
+                break
+    return pairs
+
+
+def _pair_by_position(chapter_docs, audio_chapters):
+    """Original method: slide the shorter run over the longer, keep the steadiest rate."""
+    n_audio, n_docs = len(audio_chapters), len(chapter_docs)
     doc_chars = [d.char_len for d in chapter_docs]
     audio_durs = [c["dur"] for c in audio_chapters]
-
-    # Slide the shorter run over the longer; pick offset with best (lowest) CV.
-    best = None  # (cv, mean_cps, audio_offset, doc_offset, count)
-    span = min(n_audio, n_docs)
+    best = None  # (cv, a_off, d_off, count)
     if n_audio >= n_docs:
         for off in range(0, n_audio - n_docs + 1):
-            pairs = list(zip(audio_durs[off:off + n_docs], doc_chars))
-            cv, m = _cv(pairs)
-            cand = (cv, m, off, 0, n_docs)
-            if best is None or cand[0] < best[0]:
-                best = cand
+            cv, _ = _cv(list(zip(audio_durs[off:off + n_docs], doc_chars)))
+            if best is None or cv < best[0]:
+                best = (cv, off, 0, n_docs)
     else:
         for off in range(0, n_docs - n_audio + 1):
-            pairs = list(zip(audio_durs, doc_chars[off:off + n_audio]))
-            cv, m = _cv(pairs)
-            cand = (cv, m, 0, off, n_audio)
-            if best is None or cand[0] < best[0]:
-                best = cand
-
+            cv, _ = _cv(list(zip(audio_durs, doc_chars[off:off + n_audio])))
+            if best is None or cv < best[0]:
+                best = (cv, 0, off, n_audio)
     if best is None:   # no chapter-like docs at all
-        best = (float("inf"), 0.0, 0, 0, 0)
-    cv, mean_cps, a_off, d_off, count = best
+        return []
+    _, a_off, d_off, count = best
+    return [(audio_chapters[a_off + k], chapter_docs[d_off + k]) for k in range(count)]
 
-    mapping = []
-    per_chapter = []
-    rates = []
-    for k in range(count):
-        ac = audio_chapters[a_off + k]
-        doc = chapter_docs[d_off + k]
-        cps = doc.char_len / ac["dur"] if ac["dur"] else 0.0
-        rates.append(cps)
+
+def build_mapping(spine_docs, audio_chapters):
+    """spine_docs: ordered list of SpineDoc; audio_chapters: ordered list of dicts with
+    'index','start','end','dur','title'. Returns (mapping, evidence).
+
+    Chapter titles are tried first. If they pair at least half of the audio chapters
+    they are used, otherwise the position-based method runs. Either way the result goes
+    through the same steady-narration-rate check before any alignment starts."""
+    chapter_docs, doc_selection = select_chapter_docs(spine_docs)
+    n_audio = len(audio_chapters)
+
+    pairs = pair_by_title(spine_docs, audio_chapters)
+    if n_audio and len(pairs) >= max(3, (n_audio + 1) // 2):
+        method = "title"
+    else:
+        method = "position"
+        pairs = _pair_by_position(chapter_docs, audio_chapters)
+
+    cv, mean_cps = _cv([(ac["dur"], doc.char_len) for ac, doc in pairs])
+
+    mapping, rates = [], []
+    for ac, doc in pairs:
+        rates.append(doc.char_len / ac["dur"] if ac["dur"] else 0.0)
         mapping.append({
             "audio_index": ac["index"],
             "audio_start": ac["start"],
@@ -106,23 +149,20 @@ def build_mapping(spine_docs, audio_chapters):
             outliers.append({"audio_index": m["audio_index"], "doc_href": m["doc_href"],
                              "chars_per_sec": m["chars_per_sec"], "z": m["cps_z"]})
 
-    unmapped_audio = ([a["index"] for a in audio_chapters[:a_off]] +
-                      [a["index"] for a in audio_chapters[a_off + count:]])
-    unmapped_docs = ([d.href for d in chapter_docs[:d_off]] +
-                     [d.href for d in chapter_docs[d_off + count:]])
-
+    used_audio = {m["audio_index"] for m in mapping}
+    used_docs = {m["doc_href"] for m in mapping}
     evidence = {
         "n_audio_chapters": n_audio,
-        "n_ebook_chapter_docs": n_docs,
+        "n_ebook_chapter_docs": len(chapter_docs),
         "doc_selection": doc_selection,
-        "chosen_audio_offset": a_off,
-        "chosen_doc_offset": d_off,
-        "mapped_count": count,
+        "pairing_method": method,
+        "mapped_count": len(mapping),
         "chars_per_sec_mean": round(mean_cps, 2),
         "chars_per_sec_cv": round(cv, 4),
         "verdict": "STRONG" if cv < 0.10 else ("WEAK" if cv < 0.25 else "SUSPECT"),
         "outliers": outliers,
-        "unmapped_audio_indices": unmapped_audio,
-        "unmapped_doc_hrefs": unmapped_docs,
+        "unmapped_audio_indices": [a["index"] for a in audio_chapters
+                                   if a["index"] not in used_audio],
+        "unmapped_doc_hrefs": [d.href for d in chapter_docs if d.href not in used_docs],
     }
     return mapping, evidence
