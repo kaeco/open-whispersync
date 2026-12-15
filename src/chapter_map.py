@@ -47,6 +47,10 @@ _QUOTES = re.compile("[\u2018\u2019\u201b'`]")
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
 HEAD_CHARS = 200          # how much of a doc's opening text may hold its chapter title
 MIN_TITLE_CHARS = 4
+# A title match is only believed if the doc's length fits the chapter's narration time.
+# Real narration is about 13-15 characters per second, so this band is generous; it
+# rejects contents pages and heading pages that merely repeat a chapter title.
+PLAUSIBLE_CPS = (6.0, 30.0)
 
 
 def _squash(text: str) -> str:
@@ -74,8 +78,12 @@ def pair_by_title(spine_docs, audio_chapters):
         if len(key) < MIN_TITLE_CHARS:
             continue
         needle = " " + key + " "
+        dur = ac.get("dur") or (ac["end"] - ac["start"])
+        if dur <= 0:
+            continue
         for j in range(cursor, len(spine_docs)):
-            if spine_docs[j].char_len > 0 and needle in heads[j]:
+            cps = spine_docs[j].char_len / dur
+            if PLAUSIBLE_CPS[0] <= cps <= PLAUSIBLE_CPS[1] and needle in heads[j]:
                 pairs.append((ac, spine_docs[j]))
                 cursor = j + 1
                 break

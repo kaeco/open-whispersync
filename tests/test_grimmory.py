@@ -224,3 +224,23 @@ def test_wrong_titles_do_not_force_a_pairing():
               "title": f"Chapter {i}: Something Else {i}"} for i in range(4)]
     _, ev = build_mapping(docs, audio)
     assert ev["pairing_method"] == "position"
+
+
+def test_short_page_repeating_a_title_is_not_taken_as_the_chapter():
+    from src.chapter_map import build_mapping
+    docs = [_doc("contents.html", 0, "Newboy", 900),          # contents page
+            _doc("ch2.html", 1, "Newboy", 30000),
+            _doc("ch3.html", 2, "Covenant", 32000),
+            _doc("ch4.html", 3, "Apprenticeship", 31000),
+            _doc("ch5.html", 4, "Loyalties", 29000)]
+    audio = []
+    for i, (name, chars) in enumerate([("Newboy", 30000), ("Covenant", 32000),
+                                       ("Apprenticeship", 31000), ("Loyalties", 29000)]):
+        d = chars / 14.5
+        audio.append({"index": i, "start": i * 3000.0, "end": i * 3000.0 + d, "dur": d,
+                      "title": f"Chapter {i + 2}: {name}"})
+    mapping, ev = build_mapping(docs, audio)
+    assert ev["pairing_method"] == "title"
+    assert mapping[0]["doc_href"] == "ch2.html" and ev["verdict"] == "STRONG"
+
+
