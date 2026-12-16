@@ -107,6 +107,8 @@ async function loadBooks(){
       <td class="row">
         <button class="ghost" onclick="selectBook('${b.book_id}')">View</button>
         <button onclick="build('${b.book_id}')">Build map</button>
+        ${b.has_map?`<button class="ghost" onclick="delMap('${b.book_id}')">Delete map</button>`:''}
+        <button class="ghost" onclick="delBook('${b.book_id}')">Remove</button>
       </td>`;
     tb.appendChild(tr);
   }
@@ -136,6 +138,16 @@ async function build(id){
   if(!confirm('Start map build for book '+id+'? Runs in background.'))return;
   try{await j('/api/books/'+id+'/build',{method:'POST'}); selectBook(id); loadBooks();}
   catch(e){alert('build error: '+e.message);}
+}
+async function delMap(id){
+  if(!confirm('Delete the map for book '+id+'? The book stays in the list and can be rebuilt. Your kepub and audio files are not touched.'))return;
+  try{await j('/api/books/'+encodeURIComponent(id)+'/map',{method:'DELETE'}); loadBooks();}
+  catch(e){alert('delete error: '+e.message);}
+}
+async function delBook(id){
+  if(!confirm('Remove book '+id+' from whispersync? This deletes its map and build files and takes it off this list. Your kepub and audio files are not touched.'))return;
+  try{await j('/api/books/'+encodeURIComponent(id),{method:'DELETE'}); if(CURRENT===id){CURRENT=null; document.getElementById('log').textContent='';} loadBooks();}
+  catch(e){alert('remove error: '+e.message);}
 }
 function selectBook(id){CURRENT=id; document.getElementById('logbook').textContent='· book '+id; refreshLog(); refreshSync();}
 async function refreshLog(){
